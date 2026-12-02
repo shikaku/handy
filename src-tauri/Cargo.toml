@@ -208,6 +208,11 @@ transcribe-cpp = { version = "0.5.0", default-features = false, features = [
 [patch.crates-io]
 tao = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6f8d4bde052b876" }
 tao-macros = { git = "https://github.com/cjpais/tao", rev = "c3bee28c1d446d95f08c95c3b6f8d4bde052b876" }
+# GigaAM v4 support: transcribe.cpp PR #285 (not merged yet). Drop these three
+# lines and bump transcribe-cpp once a release carries it.
+transcribe-cpp = { git = "https://github.com/nikita-ashihmin/transcribe.cpp", rev = "e84a6071" }
+transcribe-cpp-sys = { git = "https://github.com/nikita-ashihmin/transcribe.cpp", rev = "e84a6071" }
+transcribe-cpp-types = { git = "https://github.com/nikita-ashihmin/transcribe.cpp", rev = "e84a6071" }
 
 [dev-dependencies]
 tempfile = "3"

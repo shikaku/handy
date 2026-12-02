@@ -1540,6 +1540,43 @@
       }
     },
     {
+      "id": "gigaam-v4-e2e-rnnt",
+      "name": "GigaAM v4 E2E-RNN-T",
+      "description": "Russian and English, with punctuation.",
+      "repository": "70sh1/gigaam-v4-e2e-rnnt-gguf",
+      "revision": "2a312d783963ca3433768281faea00cdcf2569c5",
+      "previousRevisions": [],
+      "license": "mit",
+      "family": "gigaam",
+      "parameters": "239M",
+      "languages": [
+        "ru",
+        "en"
+      ],
+      "capabilities": {
+        "streaming": false,
+        "translate": false,
+        "languageDetection": false,
+        "timestamps": true
+      },
+      "quant": "Q8_0",
+      "role": "asr",
+      "curated": false,
+      "minEngine": "0.5.2",
+      "files": {
+        "F32": {
+          "filename": "gigaam-v4-e2e-rnnt-F32.gguf",
+          "size": 956411456,
+          "sha256": "6cd32ae7ded4ec470075ac7acb79c248b64818f118c6913a96c4a81ae11cd745"
+        },
+        "Q8_0": {
+          "filename": "gigaam-v4-e2e-rnnt-Q8_0.gguf",
+          "size": 255076352,
+          "sha256": "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29"
+        }
+      }
+    },
+    {
       "id": "gigaam-v3-ctc",
       "name": "GigaAM v3 CTC",
       "description": "",
