@@ -305,14 +305,29 @@ impl From<&CatalogModel> for ModelDescriptor {
 /// stays out of [`ModelDescriptor`] (mirrors, results) can
 /// be looked up separately.
 static ROOT: Lazy<CatalogRoot> = Lazy::new(|| {
-    let root: CatalogRoot = serde_json::from_str(include_str!("catalog.json"))
+    let mut root: CatalogRoot = serde_json::from_str(include_str!("catalog.json"))
         .expect("bundled catalog.json is valid JSON matching the catalog schema");
     assert_eq!(
         root.schema, SCHEMA,
         "bundled catalog.json has an unsupported schema"
     );
+    add_local_models(&mut root);
     root
 });
+
+/// Models this build adds to the package's catalog, in the same shape as
+/// its entries. Kept apart so `catalog.json` stays a verbatim copy that
+/// `bun run sync:catalog` can refresh. Once the package carries a model with
+/// the same id, its entry wins and the local one is dropped.
+fn add_local_models(root: &mut CatalogRoot) {
+    let local: Vec<CatalogModel> = serde_json::from_str(include_str!("local_models.json"))
+        .expect("bundled local_models.json is valid JSON matching the catalog schema");
+    for model in local {
+        if root.models.iter().all(|m| m.id != model.id) {
+            root.models.push(model);
+        }
+    }
+}
 
 /// Transcription models: the only role Handy can load. Language ID, VAD and
 /// diarization models are published alongside them but produce no text.
@@ -581,6 +596,20 @@ mod tests {
                 assert!(m.size_bytes > 0, "{}: mirror entry lacks a size", d.id);
                 assert!(m.url.starts_with("https://"), "{}: bad url {}", d.id, m.url);
             }
+        }
+    }
+
+    #[test]
+    fn local_models_join_the_catalog_once() {
+        let local: Vec<CatalogModel> =
+            serde_json::from_str(include_str!("local_models.json")).unwrap();
+        for model in &local {
+            let found = ROOT.models.iter().filter(|m| m.id == model.id).count();
+            assert_eq!(
+                found, 1,
+                "{} should be in the catalog exactly once",
+                model.id
+            );
         }
     }
 
