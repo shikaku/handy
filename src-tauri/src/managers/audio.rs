@@ -1323,8 +1323,10 @@ impl AudioRecordingManager {
         self.recording_active.load(Ordering::SeqCst)
     }
 
-    /// Cancel any ongoing recording without returning audio samples
-    pub fn cancel_recording(&self) {
+    /// Cancel any ongoing recording. Returns the audio captured so far (empty
+    /// when nothing was recording), so a cancelled dictation isn't lost.
+    pub fn cancel_recording(&self) -> Vec<f32> {
+        let mut samples = Vec::new();
         self.invalidate_recording_readiness();
         self.cancel_generation.fetch_add(1, Ordering::AcqRel);
         let mut state = self.state.lock().unwrap();
@@ -1335,7 +1337,7 @@ impl AudioRecordingManager {
                 drop(state);
 
                 if let Some(microphone) = self.recorder.lock().unwrap().as_ref() {
-                    let _ = self.collect_recording(microphone); // Discard the result
+                    samples = self.collect_recording(microphone);
                 }
 
                 *self.is_recording.lock().unwrap() = false;
@@ -1354,6 +1356,7 @@ impl AudioRecordingManager {
             }
             RecordingState::Idle => {}
         }
+        samples
     }
 }
 
