@@ -1,10 +1,8 @@
 use crate::managers::audio::AudioRecordingManager;
-use crate::managers::history::HistoryManager;
 use crate::managers::transcription::TranscriptionManager;
-use crate::managers::transcription_jobs::TranscriptionJobManager;
 use crate::shortcut;
 use crate::TranscriptionCoordinator;
-use log::{error, info};
+use log::info;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 
@@ -229,7 +227,7 @@ pub fn cancel_current_operation(app: &AppHandle) {
     // Cancel any ongoing recording
     let audio_manager = app.state::<Arc<AudioRecordingManager>>();
     let recording_was_active = audio_manager.is_recording();
-    let cancelled_samples = audio_manager.cancel_recording();
+    let cancelled = audio_manager.cancel_recording();
 
     // Abandon any live streaming transcription, and stop a transcription
     // already in progress
@@ -241,55 +239,26 @@ pub fn cancel_current_operation(app: &AppHandle) {
     set_tray_state(app, crate::tray::TrayIconState::Idle);
     hide_recording_overlay(app);
 
+    // Keep the cancelled audio in History. Its queued transcription holds
+    // the model and unloads it when done, so it isn't unloaded here.
+    let kept = cancelled.is_some_and(|(binding_id, samples)| {
+        let post_process = binding_id == "transcribe_with_post_process";
+        crate::cancelled_recording::keep_samples(app, samples, post_process)
+    });
+
     // Unload model if immediate unload is enabled. Done before notifying the
     // coordinator, so a recording started next always loads afresh; it
     // doesn't wait for the cancelled work, so it never blocks this thread.
-    tm.maybe_unload_immediately("cancellation");
+    if !kept {
+        tm.maybe_unload_immediately("cancellation");
+    }
 
     // Notify coordinator so it can keep lifecycle state coherent.
     if let Some(coordinator) = app.try_state::<TranscriptionCoordinator>() {
         coordinator.notify_cancel(recording_was_active);
     }
 
-    keep_cancelled_recording(app, cancelled_samples);
-
     info!("Operation cancellation completed - returned to idle state");
-}
-
-/// Shortest cancelled recording kept in History (1 s at 16 kHz): a shorter
-/// one is a stray keypress, not lost speech.
-const MIN_KEPT_CANCELLED_SAMPLES: usize = 16_000;
-
-/// Saves a cancelled recording to History and queues its transcription, so
-/// speech cut off by an accidental cancel can be copied from there. Nothing
-/// is pasted. Runs off the caller's thread: writing the WAV takes a moment.
-fn keep_cancelled_recording(app: &AppHandle, samples: Vec<f32>) {
-    if samples.len() < MIN_KEPT_CANCELLED_SAMPLES {
-        return;
-    }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let hm = app.state::<Arc<HistoryManager>>();
-        let file_name = format!(
-            "handy-cancelled-{}.wav",
-            chrono::Utc::now().timestamp_millis()
-        );
-        let path = hm.get_audio_file_path(&file_name);
-        if let Err(e) = crate::audio_toolkit::save_wav_file(&path, &samples) {
-            error!("Failed to save the cancelled recording: {}", e);
-            return;
-        }
-        match hm.save_entry(file_name, String::new(), false, None, None, None) {
-            Ok(entry) => {
-                info!("Kept the cancelled recording as history entry {}", entry.id);
-                app.state::<Arc<TranscriptionJobManager>>().retry(entry.id);
-            }
-            Err(e) => {
-                error!("Failed to save the cancelled recording to history: {}", e);
-                let _ = std::fs::remove_file(&path);
-            }
-        }
-    });
 }
 
 /// Check if using the Wayland display server protocol

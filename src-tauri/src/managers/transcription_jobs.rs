@@ -6,7 +6,7 @@ use log::{error, info, warn};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,6 +62,9 @@ struct Jobs {
     retries: VecDeque<i64>,
     /// Entry ids of files waiting to be transcribed.
     files: VecDeque<i64>,
+    /// Entries kept from a cancelled dictation: their jobs raise and clear
+    /// no notices, since no file is involved and nobody asked for them.
+    quiet: HashSet<i64>,
     running: Option<Running>,
 }
 
@@ -83,6 +86,7 @@ impl Jobs {
         let before = self.retries.len() + self.files.len();
         self.retries.retain(|&id| id != entry_id);
         self.files.retain(|&id| id != entry_id);
+        self.quiet.remove(&entry_id);
         self.retries.len() + self.files.len() != before
     }
 }
@@ -166,13 +170,26 @@ impl TranscriptionJobManager {
         self.queue(entry_id, true);
     }
 
+    /// Queues a cancelled dictation's entry, ahead of any file, to run
+    /// without notices. A failure leaves it for the user to retry.
+    pub fn queue_cancelled(&self, entry_id: i64) {
+        self.queue_with(entry_id, true, true);
+    }
+
     /// Queues the entry to be transcribed from its recording, unless it
     /// already is.
     fn queue(&self, entry_id: i64, retry: bool) {
+        self.queue_with(entry_id, retry, false);
+    }
+
+    fn queue_with(&self, entry_id: i64, retry: bool, quiet: bool) {
         {
             let mut jobs = self.lock();
             if jobs.has(entry_id) {
                 return;
+            }
+            if quiet {
+                jobs.quiet.insert(entry_id);
             }
             if retry {
                 jobs.retries.push_back(entry_id);
@@ -226,7 +243,7 @@ impl TranscriptionJobManager {
 
     fn run_jobs(&self) {
         loop {
-            let (entry_id, cancelled) = {
+            let (entry_id, cancelled, quiet) = {
                 let mut jobs = self.lock();
                 let entry_id = loop {
                     if let Some(entry_id) =
@@ -239,12 +256,13 @@ impl TranscriptionJobManager {
                         .wait(jobs)
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
                 };
+                let quiet = jobs.quiet.remove(&entry_id);
                 let cancelled = Arc::new(AtomicBool::new(false));
                 jobs.running = Some(Running {
                     entry_id,
                     cancelled: Arc::clone(&cancelled),
                 });
-                (entry_id, cancelled)
+                (entry_id, cancelled, quiet)
             };
             self.emit(entry_id, TranscriptionJobStatus::Running { percent: 0 });
 
@@ -268,6 +286,16 @@ impl TranscriptionJobManager {
                 crate::tray::update_tray_menu(&self.app);
             }
             let status = match result {
+                Err(e) if quiet && !cancelled.load(Ordering::Acquire) => {
+                    warn!(
+                        "Transcription of cancelled recording {} failed: {}",
+                        entry_id, e
+                    );
+                    TranscriptionJobStatus::Failed {
+                        error: e.to_string(),
+                    }
+                }
+                Ok(JobEnd::Finished { .. }) if quiet => TranscriptionJobStatus::Finished,
                 Err(e) if !cancelled.load(Ordering::Acquire) => {
                     warn!("Transcription of history entry {} failed: {}", entry_id, e);
                     notices::raise(

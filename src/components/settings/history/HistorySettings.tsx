@@ -41,6 +41,9 @@ import {
   type FileRead,
 } from "./transcribeFiles";
 
+/** Prefix of a recording kept from a cancelled dictation (cancelled_recording.rs). */
+const CANCELLED_RECORDING_PREFIX = "handy-cancelled-";
+
 const IconButton: React.FC<{
   onClick: () => void;
   title: string;
@@ -562,7 +565,8 @@ const HistoryEntryComponent: React.FC<HistoryEntryProps> = ({
             ? progressText
             : hasTranscription
               ? entry.transcription_text
-              : entry.source_name
+              : entry.source_name ||
+                  entry.file_name.startsWith(CANCELLED_RECORDING_PREFIX)
                 ? // Cancelled, interrupted by a quit, or failed.
                   t("settings.history.notTranscribed")
                 : t("settings.history.transcriptionFailed")}

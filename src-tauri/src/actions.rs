@@ -2,6 +2,7 @@
 use crate::apple_intelligence;
 use crate::audio_feedback::{play_feedback_sound, play_feedback_sound_blocking, SoundType};
 use crate::audio_toolkit::VadPolicy;
+use crate::cancelled_recording;
 use crate::managers::audio::{recording_notice_code, AudioRecordingManager};
 use crate::managers::history::HistoryManager;
 use crate::managers::model::ModelManager;
@@ -759,6 +760,7 @@ impl ShortcutAction for TranscribeAction {
 
                 if rm.was_cancelled_since(cancel_generation) {
                     debug!("Transcription operation cancelled after recording stop");
+                    cancelled_recording::keep_samples(&ah, samples, post_process);
                     tm.cancel_stream();
                     utils::hide_recording_overlay(&ah);
                     set_tray_state(&ah, TrayIconState::Idle);
@@ -815,6 +817,26 @@ impl ShortcutAction for TranscribeAction {
 
                     if rm.was_cancelled_since(cancel_generation) {
                         debug!("Transcription operation cancelled before output handling");
+                        if wav_saved {
+                            match transcription_result {
+                                Ok(Transcription { text, language }) => {
+                                    if let Err(err) = hm.save_entry(
+                                        file_name,
+                                        text,
+                                        post_process,
+                                        None,
+                                        None,
+                                        language,
+                                    ) {
+                                        error!("Failed to save cancelled history entry: {}", err);
+                                    }
+                                }
+                                // The cancel stopped the transcription itself.
+                                Err(_) => {
+                                    cancelled_recording::keep_wav(&ah, file_name, post_process)
+                                }
+                            }
+                        }
                         utils::hide_recording_overlay(&ah);
                         set_tray_state(&ah, TrayIconState::Idle);
                         return;
@@ -845,19 +867,26 @@ impl ShortcutAction for TranscribeAction {
                             .await
                             else {
                                 debug!("Transcription operation cancelled during output handling");
+                                // Keep the text it has, without post-processing.
+                                if wav_saved {
+                                    if let Err(err) = hm.save_entry(
+                                        file_name,
+                                        transcription,
+                                        post_process,
+                                        None,
+                                        None,
+                                        language,
+                                    ) {
+                                        error!("Failed to save cancelled history entry: {}", err);
+                                    }
+                                }
                                 utils::hide_recording_overlay(&ah);
                                 set_tray_state(&ah, TrayIconState::Idle);
                                 return;
                             };
 
-                            if rm.was_cancelled_since(cancel_generation) {
-                                debug!("Transcription operation cancelled before paste");
-                                utils::hide_recording_overlay(&ah);
-                                set_tray_state(&ah, TrayIconState::Idle);
-                                return;
-                            }
-
-                            // Save to history if WAV was saved
+                            // Save to history if WAV was saved; before the
+                            // cancel check, so a cancel now doesn't lose it.
                             if wav_saved {
                                 if let Err(err) = hm.save_entry(
                                     file_name,
@@ -869,6 +898,13 @@ impl ShortcutAction for TranscribeAction {
                                 ) {
                                     error!("Failed to save history entry: {}", err);
                                 }
+                            }
+
+                            if rm.was_cancelled_since(cancel_generation) {
+                                debug!("Transcription operation cancelled before paste");
+                                utils::hide_recording_overlay(&ah);
+                                set_tray_state(&ah, TrayIconState::Idle);
+                                return;
                             }
 
                             // The user's hook only changes what gets pasted;
@@ -994,6 +1030,9 @@ impl ShortcutAction for TranscribeAction {
                                 debug!(
                                     "Transcription operation cancelled after transcription error"
                                 );
+                                if wav_saved {
+                                    cancelled_recording::keep_wav(&ah, file_name, post_process);
+                                }
                                 utils::hide_recording_overlay(&ah);
                                 set_tray_state(&ah, TrayIconState::Idle);
                                 return;
