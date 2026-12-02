@@ -1324,23 +1324,21 @@ impl AudioRecordingManager {
         self.recording_active.load(Ordering::SeqCst)
     }
 
-    /// Cancel any ongoing recording. Returns its binding and the audio
-    /// captured so far, so a cancelled dictation isn't lost; `None` when
-    /// nothing was recording.
-    pub fn cancel_recording(&self) -> Option<(String, Vec<f32>)> {
+    /// Cancel any ongoing recording. Returns the audio captured so far, so a
+    /// cancelled dictation isn't lost; `None` when nothing was recording.
+    pub fn cancel_recording(&self) -> Option<Vec<f32>> {
         let mut cancelled = None;
         self.invalidate_recording_readiness();
         self.cancel_generation.fetch_add(1, Ordering::AcqRel);
         let mut state = self.state.lock().unwrap();
 
         match *state {
-            RecordingState::Recording { ref binding_id } => {
-                let binding_id = binding_id.clone();
+            RecordingState::Recording { .. } => {
                 self.set_state(&mut state, RecordingState::Idle);
                 drop(state);
 
                 if let Some(microphone) = self.recorder.lock().unwrap().as_ref() {
-                    cancelled = Some((binding_id, self.collect_recording(microphone)));
+                    cancelled = Some(self.collect_recording(microphone));
                 }
 
                 *self.is_recording.lock().unwrap() = false;

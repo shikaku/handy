@@ -241,10 +241,8 @@ pub fn cancel_current_operation(app: &AppHandle) {
 
     // Keep the cancelled audio in History. Its queued transcription holds
     // the model and unloads it when done, so it isn't unloaded here.
-    let kept = cancelled.is_some_and(|(binding_id, samples)| {
-        let post_process = binding_id == "transcribe_with_post_process";
-        crate::cancelled_recording::keep_samples(app, samples, post_process)
-    });
+    let kept =
+        cancelled.is_some_and(|samples| crate::cancelled_recording::keep_samples(app, samples));
 
     // Unload model if immediate unload is enabled. Done before notifying the
     // coordinator, so a recording started next always loads afresh; it
