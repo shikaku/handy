@@ -1296,8 +1296,9 @@ impl AudioRecordingManager {
                 }
 
                 if self.was_cancelled_since(cancel_generation) {
-                    debug!("Recording stop cancelled; discarding captured samples");
-                    return None;
+                    // Unpadded: the caller keeps them in History.
+                    debug!("Recording stop cancelled; handing back the captured samples");
+                    return Some(samples);
                 }
 
                 // Pad if very short
@@ -1323,21 +1324,23 @@ impl AudioRecordingManager {
         self.recording_active.load(Ordering::SeqCst)
     }
 
-    /// Cancel any ongoing recording. Returns the audio captured so far (empty
-    /// when nothing was recording), so a cancelled dictation isn't lost.
-    pub fn cancel_recording(&self) -> Vec<f32> {
-        let mut samples = Vec::new();
+    /// Cancel any ongoing recording. Returns its binding and the audio
+    /// captured so far, so a cancelled dictation isn't lost; `None` when
+    /// nothing was recording.
+    pub fn cancel_recording(&self) -> Option<(String, Vec<f32>)> {
+        let mut cancelled = None;
         self.invalidate_recording_readiness();
         self.cancel_generation.fetch_add(1, Ordering::AcqRel);
         let mut state = self.state.lock().unwrap();
 
         match *state {
-            RecordingState::Recording { .. } => {
+            RecordingState::Recording { ref binding_id } => {
+                let binding_id = binding_id.clone();
                 self.set_state(&mut state, RecordingState::Idle);
                 drop(state);
 
                 if let Some(microphone) = self.recorder.lock().unwrap().as_ref() {
-                    samples = self.collect_recording(microphone);
+                    cancelled = Some((binding_id, self.collect_recording(microphone)));
                 }
 
                 *self.is_recording.lock().unwrap() = false;
@@ -1356,7 +1359,7 @@ impl AudioRecordingManager {
             }
             RecordingState::Idle => {}
         }
-        samples
+        cancelled
     }
 }
 
