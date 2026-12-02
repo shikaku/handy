@@ -760,7 +760,7 @@ impl ShortcutAction for TranscribeAction {
 
                 if rm.was_cancelled_since(cancel_generation) {
                     debug!("Transcription operation cancelled after recording stop");
-                    cancelled_recording::keep_samples(&ah, samples, post_process);
+                    cancelled_recording::keep_samples(&ah, samples);
                     tm.cancel_stream();
                     utils::hide_recording_overlay(&ah);
                     set_tray_state(&ah, TrayIconState::Idle);
@@ -776,7 +776,9 @@ impl ShortcutAction for TranscribeAction {
                 } else {
                     // Save WAV concurrently with transcription
                     let sample_count = samples.len();
-                    let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp());
+                    // Milliseconds: two dictations in one second must not
+                    // share a file (a cancel may rename it).
+                    let file_name = format!("handy-{}.wav", chrono::Utc::now().timestamp_millis());
                     let wav_path = hm.recordings_dir().join(&file_name);
                     let wav_path_for_verify = wav_path.clone();
                     let samples_for_wav = samples.clone();
@@ -819,22 +821,16 @@ impl ShortcutAction for TranscribeAction {
                         debug!("Transcription operation cancelled before output handling");
                         if wav_saved {
                             match transcription_result {
-                                Ok(Transcription { text, language }) => {
-                                    if let Err(err) = hm.save_entry(
-                                        file_name,
-                                        text,
-                                        post_process,
-                                        None,
-                                        None,
-                                        language,
-                                    ) {
+                                Ok(Transcription { text, language }) if !text.trim().is_empty() => {
+                                    if let Err(err) =
+                                        hm.save_entry(file_name, text, false, None, None, language)
+                                    {
                                         error!("Failed to save cancelled history entry: {}", err);
                                     }
                                 }
-                                // The cancel stopped the transcription itself.
-                                Err(_) => {
-                                    cancelled_recording::keep_wav(&ah, file_name, post_process)
-                                }
+                                // The cancel stopped the transcription itself,
+                                // or it heard nothing: try again in the background.
+                                _ => cancelled_recording::keep_wav(&ah, file_name),
                             }
                         }
                         utils::hide_recording_overlay(&ah);
@@ -872,7 +868,7 @@ impl ShortcutAction for TranscribeAction {
                                     if let Err(err) = hm.save_entry(
                                         file_name,
                                         transcription,
-                                        post_process,
+                                        false,
                                         None,
                                         None,
                                         language,
@@ -1031,7 +1027,7 @@ impl ShortcutAction for TranscribeAction {
                                     "Transcription operation cancelled after transcription error"
                                 );
                                 if wav_saved {
-                                    cancelled_recording::keep_wav(&ah, file_name, post_process);
+                                    cancelled_recording::keep_wav(&ah, file_name);
                                 }
                                 utils::hide_recording_overlay(&ah);
                                 set_tray_state(&ah, TrayIconState::Idle);
