@@ -828,9 +828,10 @@ impl ShortcutAction for TranscribeAction {
                                         error!("Failed to save cancelled history entry: {}", err);
                                     }
                                 }
-                                // The cancel stopped the transcription itself,
-                                // or it heard nothing: try again in the background.
-                                _ => cancelled_recording::keep_wav(&ah, file_name),
+                                // It heard nothing: nothing to keep.
+                                Ok(_) => cancelled_recording::discard_wav(&ah, &file_name),
+                                // The cancel stopped the transcription itself.
+                                Err(_) => cancelled_recording::keep_wav(&ah, file_name),
                             }
                         }
                         utils::hide_recording_overlay(&ah);
@@ -864,10 +865,10 @@ impl ShortcutAction for TranscribeAction {
                             else {
                                 debug!("Transcription operation cancelled during output handling");
                                 // Keep the text it has, without post-processing;
-                                // with none, try again in the background.
+                                // with none, there is nothing to keep.
                                 if wav_saved {
                                     if transcription.trim().is_empty() {
-                                        cancelled_recording::keep_wav(&ah, file_name);
+                                        cancelled_recording::discard_wav(&ah, &file_name);
                                     } else if let Err(err) = hm.save_entry(
                                         file_name,
                                         transcription,

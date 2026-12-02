@@ -71,6 +71,15 @@ pub fn keep_wav(app: &AppHandle, file_name: String) {
     add_and_queue(app, file_name);
 }
 
+/// Deletes a cancelled dictation's recording that heard nothing: there is no
+/// speech to recover, and a job on it could only fail.
+pub fn discard_wav(app: &AppHandle, file_name: &str) {
+    remove(
+        &app.state::<Arc<HistoryManager>>()
+            .get_audio_file_path(file_name),
+    );
+}
+
 /// Never post-processed: a cancel must not send text to an LLM on its own.
 fn add_and_queue(app: &AppHandle, file_name: String) -> bool {
     let hm = app.state::<Arc<HistoryManager>>();
