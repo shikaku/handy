@@ -167,6 +167,8 @@ impl TranscriptionJobManager {
     /// Queues the entry to be transcribed again from its recording, ahead
     /// of any file.
     pub fn retry(&self, entry_id: i64) {
+        // Asked for by the user, so no longer quiet even if already queued.
+        self.lock().quiet.remove(&entry_id);
         self.queue(entry_id, true);
     }
 
