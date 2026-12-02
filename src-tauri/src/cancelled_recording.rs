@@ -74,7 +74,6 @@ pub fn keep_wav(app: &AppHandle, file_name: String) {
 /// Never post-processed: a cancel must not send text to an LLM on its own.
 fn add_and_queue(app: &AppHandle, file_name: String) -> bool {
     let hm = app.state::<Arc<HistoryManager>>();
-    let path = hm.get_audio_file_path(&file_name);
     match hm.save_entry(file_name, String::new(), false, None, None, None) {
         Ok(entry) => {
             info!("Kept the cancelled recording as history entry {}", entry.id);
@@ -82,9 +81,10 @@ fn add_and_queue(app: &AppHandle, file_name: String) -> bool {
                 .queue_cancelled(entry.id);
             true
         }
+        // The WAV stays: save_entry can fail in its retention cleanup after
+        // the row is already in, and that row needs its recording to retry.
         Err(e) => {
             error!("Failed to save the cancelled recording to history: {}", e);
-            remove(&path);
             false
         }
     }

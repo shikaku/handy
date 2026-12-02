@@ -863,9 +863,12 @@ impl ShortcutAction for TranscribeAction {
                             .await
                             else {
                                 debug!("Transcription operation cancelled during output handling");
-                                // Keep the text it has, without post-processing.
+                                // Keep the text it has, without post-processing;
+                                // with none, try again in the background.
                                 if wav_saved {
-                                    if let Err(err) = hm.save_entry(
+                                    if transcription.trim().is_empty() {
+                                        cancelled_recording::keep_wav(&ah, file_name);
+                                    } else if let Err(err) = hm.save_entry(
                                         file_name,
                                         transcription,
                                         false,
